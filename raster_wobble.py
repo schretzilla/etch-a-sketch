@@ -33,8 +33,8 @@ def raster_wobble_path(image_path, out_size=(100, 100), max_amp=5, freq=2):
 
 # Path to your real image
 imagePath = "./images/butterfly.png"
-
-path, img = raster_wobble_path(imagePath, out_size=(100, 100), max_amp=2, freq=45)
+screenHeight, screenWidth = 200, 200
+path, img = raster_wobble_path(imagePath, out_size=(screenHeight, screenWidth), max_amp=2, freq=45)
 
 # Extract coordinates
 x_coords, y_coords = zip(*path)
@@ -43,7 +43,7 @@ x_coords, y_coords = zip(*path)
 fig, axes = plt.subplots(1, 2, figsize=(12, 6))
 
 # Left: Input grayscale image
-axes[0].imshow(img, cmap="gray", extent=[0, 100, 100, 0])
+axes[0].imshow(img, cmap="gray", extent=[0, screenHeight, screenWidth, 0])
 axes[0].set_title("Input Image (Resized)")
 axes[0].axis("off")
 
