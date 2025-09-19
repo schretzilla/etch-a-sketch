@@ -6,7 +6,7 @@ from PIL import Image
 def raster_wobble_path(image_path, out_size=(100, 100), max_amp=5, freq=2):
     """
     Generate a continuous raster-scan path with wobble amplitude
-    modulated by image brightness.
+    modulated by image brightness (vertical wobble).
     """
     img = Image.open(image_path).convert("L")
     img = img.resize(out_size)
@@ -28,7 +28,6 @@ def raster_wobble_path(image_path, out_size=(100, 100), max_amp=5, freq=2):
             path.append((x, y + offset))
 
     return path, img
-
 
 def sample_points(img, num_points=2000):
     """
@@ -91,36 +90,87 @@ def tsp_art(img, num_points=2000, use_two_opt=False, n_swaps=1000):
     path = points[tour]
     return path
 
+def hilbert_curve(order):
+    """
+    Generate Hilbert curve coordinates for a given order.
+    """
+    def hilbert(n, x0, y0, xi, xj, yi, yj):
+        if n <= 0:
+            x = x0 + (xi + yi) // 2
+            y = y0 + (xj + yj) // 2
+            return [(x, y)]
+        else:
+            return (
+                hilbert(n - 1, x0, y0, yi // 2, yj // 2, xi // 2, xj // 2) +
+                hilbert(n - 1, x0 + xi // 2, y0 + xj // 2, xi // 2, xj // 2, yi // 2, yj // 2) +
+                hilbert(n - 1, x0 + xi // 2 + yi // 2, y0 + xj // 2 + yj // 2,
+                        xi // 2, xj // 2, yi // 2, yj // 2) +
+                hilbert(n - 1, x0 + xi // 2 + yi, y0 + xj // 2 + yj,
+                        -yi // 2, -yj // 2, -xi // 2, -xj // 2)
+            )
+
+    size = 2 ** order
+    return hilbert(order, 0, 0, size, 0, 0, size)
+
+
+def hilbert_modulated_path(image_path, order=6, max_amp=5):
+    """
+    Generate a Hilbert curve path modulated by image brightness.
+    """
+    img_size = 2 ** order
+    img = Image.open(image_path).convert("L")
+    img = img.resize((img_size, img_size))
+    img = np.array(img)
+
+    hilbert_pts = hilbert_curve(order)
+    path = []
+
+    for (x, y) in hilbert_pts:
+        brightness = img[y % img_size, x % img_size]
+        amp = max_amp * (1 - brightness / 255)
+        path.append((x, y + amp))
+
+    return path, img
 
 # --- Main execution ---
 
-imagePath = "./images/flower.png"
-screenHeight, screenWidth = 300, 300
+imagePath = "./images/butterfly.png"
+screenHeight, screenWidth = 100, 100
 
-# Raster wobble
-raster_path, img = raster_wobble_path(imagePath, out_size=(screenHeight, screenWidth), max_amp=2, freq=45)
-x_coords, y_coords = zip(*raster_path)
+# Raster wobble (vertical)
+raster_path_v, img = raster_wobble_path(imagePath, out_size=(screenHeight, screenWidth), max_amp=2, freq=45)
+x_v, y_v = zip(*raster_path_v)
 
-# TSP art (toggle nearest neighbor only or 2-opt)
+# Hilbert modulation
+hilbert_path, hilbert_img = hilbert_modulated_path(imagePath, order=7, max_amp=4)
+hx, hy = zip(*hilbert_path)
+
+# TSP art
 tsp_path = tsp_art(img, num_points=1500, use_two_opt=True, n_swaps=2000)
 
 # --- Plot side by side ---
-fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+fig, axes = plt.subplots(1, 4, figsize=(24, 6))
 
 axes[0].imshow(img, cmap="gray", extent=[0, screenHeight, screenWidth, 0])
 axes[0].set_title("Input Image (Resized)")
 axes[0].axis("off")
 
-axes[1].plot(x_coords, y_coords, color="red", linewidth=0.5)
+axes[1].plot(x_v, y_v, color="red", linewidth=0.5)
 axes[1].invert_yaxis()
-axes[1].set_title("Raster Wobble Path")
+axes[1].set_title("Raster Wobble (Vertical)")
 axes[1].axis("equal")
 axes[1].axis("off")
 
-axes[2].plot(tsp_path[:, 0], tsp_path[:, 1], color="blue", linewidth=0.5)
+axes[2].plot(hx, hy, color="green", linewidth=0.5)
 axes[2].invert_yaxis()
-axes[2].set_title("TSP Art Path (NN + Random 2-Opt)")
+axes[2].set_title("Hilbert Modulated Path")
 axes[2].axis("equal")
 axes[2].axis("off")
+
+axes[3].plot(tsp_path[:, 0], tsp_path[:, 1], color="blue", linewidth=0.5)
+axes[3].invert_yaxis()
+axes[3].set_title("TSP Art Path")
+axes[3].axis("equal")
+axes[3].axis("off")
 
 plt.show()
