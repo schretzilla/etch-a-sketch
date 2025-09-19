@@ -8,7 +8,6 @@ def raster_wobble_path(image_path, out_size=(100, 100), max_amp=5, freq=2):
     Generate a continuous raster-scan path with wobble amplitude
     modulated by image brightness.
     """
-    # Load and preprocess image
     img = Image.open(image_path).convert("L")
     img = img.resize(out_size)
     img = np.array(img)
@@ -31,27 +30,97 @@ def raster_wobble_path(image_path, out_size=(100, 100), max_amp=5, freq=2):
     return path, img
 
 
-# Path to your real image
-imagePath = "./images/butterfly.png"
-screenHeight, screenWidth = 200, 200
-path, img = raster_wobble_path(imagePath, out_size=(screenHeight, screenWidth), max_amp=2, freq=45)
+def sample_points(img, num_points=2000):
+    """
+    Sample points from the image, with darker pixels more likely to be chosen.
+    """
+    h, w = img.shape
+    ys, xs = np.indices((h, w))
+    brightness = 255 - img  # darker = higher weight
+    weights = brightness.flatten().astype(float)
+    weights /= weights.sum()
 
-# Extract coordinates
-x_coords, y_coords = zip(*path)
+    indices = np.random.choice(len(weights), size=num_points, replace=False, p=weights)
+    points = np.column_stack((xs.flatten()[indices], ys.flatten()[indices]))
+    return points
 
-# Plot side by side
-fig, axes = plt.subplots(1, 2, figsize=(12, 6))
 
-# Left: Input grayscale image
+def nearest_neighbor_tsp(points):
+    """
+    Simple nearest-neighbor heuristic for TSP.
+    """
+    n = len(points)
+    unvisited = set(range(1, n))
+    tour = [0]
+
+    while unvisited:
+        last = tour[-1]
+        next_city = min(unvisited, key=lambda i: np.linalg.norm(points[i] - points[last]))
+        unvisited.remove(next_city)
+        tour.append(next_city)
+
+    return tour
+
+
+def two_opt_random(route, points, n_swaps=1000):
+    """
+    Randomized 2-opt improvement: test n_swaps random pairs of edges.
+    """
+    def dist(a, b):
+        return np.linalg.norm(points[a] - points[b])
+
+    for _ in range(n_swaps):
+        i, j = sorted(np.random.choice(len(route), 2, replace=False))
+        if j - i < 2:
+            continue
+        d1 = dist(route[i - 1], route[i]) + dist(route[j - 1], route[j])
+        d2 = dist(route[i - 1], route[j - 1]) + dist(route[i], route[j])
+        if d2 < d1:
+            route[i:j] = reversed(route[i:j])
+    return route
+
+
+def tsp_art(img, num_points=2000, use_two_opt=False, n_swaps=1000):
+    """
+    Generate TSP art path for the given image.
+    """
+    points = sample_points(img, num_points=num_points)
+    tour = nearest_neighbor_tsp(points)
+    if use_two_opt:
+        tour = two_opt_random(tour, points, n_swaps=n_swaps)
+    path = points[tour]
+    return path
+
+
+# --- Main execution ---
+
+imagePath = "./images/flower.png"
+screenHeight, screenWidth = 300, 300
+
+# Raster wobble
+raster_path, img = raster_wobble_path(imagePath, out_size=(screenHeight, screenWidth), max_amp=2, freq=45)
+x_coords, y_coords = zip(*raster_path)
+
+# TSP art (toggle nearest neighbor only or 2-opt)
+tsp_path = tsp_art(img, num_points=1500, use_two_opt=True, n_swaps=2000)
+
+# --- Plot side by side ---
+fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+
 axes[0].imshow(img, cmap="gray", extent=[0, screenHeight, screenWidth, 0])
 axes[0].set_title("Input Image (Resized)")
 axes[0].axis("off")
 
-# Right: Output path (no overlay)
 axes[1].plot(x_coords, y_coords, color="red", linewidth=0.5)
-axes[1].invert_yaxis()  # To match image orientation
-axes[1].set_title("Generated Wobble Path")
+axes[1].invert_yaxis()
+axes[1].set_title("Raster Wobble Path")
 axes[1].axis("equal")
 axes[1].axis("off")
+
+axes[2].plot(tsp_path[:, 0], tsp_path[:, 1], color="blue", linewidth=0.5)
+axes[2].invert_yaxis()
+axes[2].set_title("TSP Art Path (NN + Random 2-Opt)")
+axes[2].axis("equal")
+axes[2].axis("off")
 
 plt.show()
